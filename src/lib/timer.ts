@@ -49,15 +49,21 @@ export function initialState(plan: Plan): TimerState {
 	};
 }
 
+/** True only for the first exercise of the workout (round 0, first 'work' interval). */
+function isFirstExercise(plan: Plan, index: number, round: number): boolean {
+	return round === 0 && plan.intervals.findIndex((i) => i.type === 'work') === index;
+}
+
 /**
- * Enter interval `index` of `round`. Exercises start with a get-ready
- * countdown (and its first beep); rests start straight away.
+ * Enter interval `index` of `round`. Only the first exercise of the workout
+ * starts with a get-ready countdown (and its first beep); everything else
+ * starts straight away.
  */
 export function beginInterval(plan: Plan, index: number, round = 0): Step {
 	const interval = plan.intervals[index];
 	if (!interval) return { state: initialState(plan), beep: null, finished: true };
 
-	const countdown = interval.type === 'work' ? GET_READY_SECONDS : 0;
+	const countdown = isFirstExercise(plan, index, round) ? GET_READY_SECONDS : 0;
 	return {
 		state: { round, index, timeLeft: interval.duration, getReady: countdown, inRoundRest: false },
 		beep: countdown > 0 ? 'countdown' : 'transition',
@@ -123,10 +129,12 @@ export function tick(plan: Plan, state: TimerState): Step {
 	}
 
 	const timeLeft = state.timeLeft - 1;
-	// The end-of-interval warning beeps would clash with the countdown that
-	// follows, so they are skipped when the next interval is an exercise.
-	const nextIsExercise = next?.kind === 'interval' && next.interval.type === 'work';
-	const warn = timeLeft <= 3 && !nextIsExercise;
+	// The last 3 seconds of every interval (rests included) beep, except when the
+	// get-ready countdown follows, which only precedes the very first exercise.
+	const firstWork = plan.intervals.find((i) => i.type === 'work');
+	const nextHasCountdown =
+		next?.kind === 'interval' && next.round === 0 && next.interval === firstWork;
+	const warn = timeLeft <= 3 && !nextHasCountdown;
 	return { state: { ...state, timeLeft }, beep: warn ? 'warning' : null, finished: false };
 }
 
@@ -163,11 +171,11 @@ export type TimeSummary = {
 	exercises: number;
 	rests: number;
 	getReady: number;
-	/** Exercises + rests + get-ready countdowns for one round. */
+	/** Exercises + rests for one round (excludes the get-ready countdown). */
 	round: number;
 	/** Rest time between rounds, in total. */
 	roundRests: number;
-	/** Everything: all rounds plus the rests between them. */
+	/** Everything: the get-ready countdown, all rounds and the rests between them. */
 	workout: number;
 };
 
@@ -186,11 +194,18 @@ export function summarize(plan: Plan): TimeSummary {
 	}
 
 	const rounds = Math.max(1, Math.floor(plan.rounds) || 1);
-	const getReady = exerciseCount * GET_READY_SECONDS;
-	const round = exercises + rests + getReady;
+	const getReady = exerciseCount > 0 ? GET_READY_SECONDS : 0; // once per workout
+	const round = exercises + rests;
 	const roundRests = (rounds - 1) * seconds(plan.roundRest);
 
-	return { exercises, rests, getReady, round, roundRests, workout: round * rounds + roundRests };
+	return {
+		exercises,
+		rests,
+		getReady,
+		round,
+		roundRests,
+		workout: round * rounds + roundRests + getReady
+	};
 }
 
 /** 75 -> "1:15", 3725 -> "1:02:05". */

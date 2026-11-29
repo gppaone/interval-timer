@@ -46,7 +46,7 @@
     let inRoundRest = false;
     let currentIndex = 0;
     let timeLeft = intervals[0]?.duration || 0;
-    // Seconds left in the "get ready" countdown before an exercise (0 = none).
+    // Seconds left in the "get ready" countdown before the first exercise (0 = none).
     let getReady = 0;
     // False until Start is pressed, and again after Reset or finishing, so the
     // first exercise gets its countdown too.
@@ -140,7 +140,7 @@
         keepAwake();
         void prepareAudio();
         if (!hasStarted) {
-            // Fresh start: begin the first interval (with its countdown if it is an exercise).
+            // Fresh start: begin the first interval (the first exercise gets the get-ready countdown).
             hasStarted = true;
             apply(beginInterval(plan, 0, 0));
         }
@@ -493,7 +493,7 @@
                             <span class="font-timer text-2xl font-extrabold tabular-nums">{formatTime(summary.round)}</span>
                         </div>
                         <p class="mt-1 text-xs text-slate-400">
-                            Exercises {formatTime(summary.exercises)} + rests {formatTime(summary.rests)} + get ready {formatTime(summary.getReady)}
+                            Exercises {formatTime(summary.exercises)} + rests {formatTime(summary.rests)}{#if summary.getReady > 0}, plus {formatTime(summary.getReady)} get ready once at the start{/if}
                         </p>
                         {#if roundsOk && (draftRounds ?? 1) > 1}
                             <div class="mt-3 flex items-baseline justify-between gap-3 border-t border-slate-700 pt-3">
@@ -501,7 +501,7 @@
                                 <span class="font-timer text-2xl font-extrabold tabular-nums">{formatTime(summary.workout)}</span>
                             </div>
                             <p class="mt-1 text-xs text-slate-400">
-                                {draftRounds} rounds + {(draftRounds ?? 1) - 1} × {formatTime(restOk ? (draftRoundRest ?? 0) : 0)} rest between rounds
+                                {draftRounds} rounds + {(draftRounds ?? 1) - 1} × {formatTime(restOk ? (draftRoundRest ?? 0) : 0)} rest between rounds + {formatTime(summary.getReady)} get ready
                             </p>
                         {/if}
                     </div>
