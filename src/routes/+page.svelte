@@ -1,17 +1,18 @@
 <script lang="ts">
-    import { onDestroy } from 'svelte';
+    import { onDestroy, onMount } from 'svelte';
     import { resolve } from '$app/paths';
-    import { playBeep } from '$lib/audio';
+    import { installAudioRecovery, playBeep, prepareAudio } from '$lib/audio';
+    import { allowSleep, keepAwake, wakeLockStatus } from '$lib/wakelock';
     import { MAX_WORKOUTS } from '$lib/workouts';
     import {
         DEFAULT_ROUND_REST,
         MAX_ROUNDS,
         MAX_ROUND_REST,
+        advance,
         beginInterval,
         formatTime,
         initialState,
         summarize,
-        tick as nextTick,
         upNext,
         type Beep,
         type Plan,
@@ -52,6 +53,11 @@
     let hasStarted = false;
     let isRunning = false;
     let timerId: ReturnType<typeof setInterval> | null = null;
+    // The timer follows the real clock rather than counting interval callbacks,
+    // because a phone that sleeps pauses them. `lastTickAt` is the wall-clock
+    // time of the last whole second counted.
+    let lastTickAt = 0;
+    const POLL_MS = 200;
     let isEditing = false;
 
     $: plan = { intervals, rounds, roundRest } as Plan;
@@ -113,23 +119,40 @@
     }
 
     function tick() {
-        apply(nextTick(plan, { round: currentRound, index: currentIndex, timeLeft, getReady, inRoundRest }));
+        const due = Math.floor((Date.now() - lastTickAt) / 1000);
+        if (due < 1) return;
+        lastTickAt += due * 1000;
+
+        const result = advance(plan, { round: currentRound, index: currentIndex, timeLeft, getReady, inRoundRest }, due);
+        // After a long sleep the beeps are stale, so only sound them when we are on time.
+        apply({ state: result.state, beep: due <= 2 ? result.beep : null, finished: result.finished });
+    }
+
+    // Back from the lock screen: catch the display up straight away.
+    function onVisible() {
+        if (document.visibilityState === 'visible' && isRunning) tick();
     }
 
     function startTimer() {
         if (isRunning || intervals.length === 0) return;
         isRunning = true;
+        // Both need to start from this tap: keep the screen on, and unlock the audio.
+        keepAwake();
+        void prepareAudio();
         if (!hasStarted) {
             // Fresh start: begin the first interval (with its countdown if it is an exercise).
             hasStarted = true;
             apply(beginInterval(plan, 0, 0));
         }
-        timerId = setInterval(tick, 1000);
+        lastTickAt = Date.now();
+        timerId = setInterval(tick, POLL_MS);
     }
 
     function pauseTimer() {
         isRunning = false;
         if (timerId) clearInterval(timerId);
+        timerId = null;
+        allowSleep();
     }
 
     function resetTimer() {
@@ -249,8 +272,18 @@
         resetTimer();
     }
 
+    onMount(() => {
+        const stopAudioRecovery = installAudioRecovery();
+        document.addEventListener('visibilitychange', onVisible);
+        return () => {
+            stopAudioRecovery();
+            document.removeEventListener('visibilitychange', onVisible);
+        };
+    });
+
     onDestroy(() => {
         if (timerId) clearInterval(timerId);
+        allowSleep();
     });
 </script>
 
@@ -359,6 +392,16 @@
                 <span class="min-w-0 flex-1 truncate font-semibold text-slate-400">Last interval, then done</span>
             {/if}
         </div>
+
+        {#if isRunning}
+            <p class="text-center text-xs text-slate-500">
+                {#if $wakeLockStatus === 'on'}
+                    Screen will stay on while the timer runs
+                {:else if $wakeLockStatus === 'unsupported' || $wakeLockStatus === 'blocked'}
+                    Can't keep the screen on here. Set Auto-Lock to Never in your phone's settings.
+                {/if}
+            </p>
+        {/if}
     </footer>
 
     <!-- Edit Routine Modal -->
