@@ -130,6 +130,29 @@ export function tick(plan: Plan, state: TimerState): Step {
 	return { state: { ...state, timeLeft }, beep: warn ? 'warning' : null, finished: false };
 }
 
+export type Advance = Step & { steps: number };
+
+/**
+ * Advance the timer by up to `seconds` seconds in one go, for catching up after
+ * the page was asleep. The returned beep is the last step's only; stops early
+ * if the workout finishes.
+ */
+export function advance(plan: Plan, state: TimerState, seconds: number): Advance {
+	let current = state;
+	let beep: Beep = null;
+	let finished = false;
+	let steps = 0;
+
+	while (steps < seconds && !finished) {
+		const step = tick(plan, current);
+		current = step.state;
+		beep = step.beep;
+		finished = step.finished;
+		steps += 1;
+	}
+	return { state: current, beep, finished, steps };
+}
+
 /** Whole, non-negative seconds; anything else (blank, NaN, negative) counts as 0. */
 function seconds(value: unknown): number {
 	const n = Math.floor(Number(value));
